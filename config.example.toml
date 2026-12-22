@@ -1,0 +1,34 @@
+# noteapp configuration
+#
+# Location:
+#   macOS:   ~/Library/Application Support/noteapp/config.toml
+#   Linux:   ~/.config/noteapp/config.toml
+#   Windows: %AppData%\noteapp\config.toml
+#
+# `noteapp --setup` writes this file for you and stores the password in the
+# OS keyring (macOS Keychain / Secret Service / Windows Credential Manager).
+
+# Base URL of your Joplin Server, and the account to sync.
+server_url = "https://notes.example.com"
+email = "me@example.com"
+
+# Optional. Prefer the OS keyring (via --setup) or the NOTEAPP_PASSWORD
+# environment variable over storing the password here in plain text.
+# password = ""
+
+# Command that opens notes for editing. Empty uses $VISUAL, then $EDITOR, then
+# nvim, vim, nano or vi. Graphical editors work too ("code" waits for the tab
+# to be closed).
+editor = ""
+
+# Seconds between background syncs (at least 10). Your own edits are sent
+# within a couple of seconds regardless.
+sync_interval = 60
+
+# By default noteapp leaves your terminal's own background visible. Set this
+# to paint the solid Catppuccin Mocha backgrounds instead.
+opaque_background = false
+
+# Skip TLS certificate verification (self-signed certificates). Only enable
+# this for a server you control on a network you trust.
+insecure_skip_verify = false
