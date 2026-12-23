@@ -247,6 +247,18 @@ func (c *Config) ResolvePassword() (string, error) {
 // StorePassword saves the password in the OS keyring.
 func (c *Config) StorePassword(pw string) error { return keyring.Set(appName, c.account(), pw) }
 
+// Session returns the server session kept from an earlier command, or "".
+func (c *Config) Session() string {
+	s, _ := keyring.Get(appName, "session:"+c.account())
+	return s
+}
+
+// StoreSession keeps a session in the OS keyring for the next command: the
+// server only allows a few logins a minute.
+func (c *Config) StoreSession(session string) error {
+	return keyring.Set(appName, "session:"+c.account(), session)
+}
+
 // EditorCommand returns the command that edits a file passed as its last
 // argument.
 func (c *Config) EditorCommand() ([]string, error) {

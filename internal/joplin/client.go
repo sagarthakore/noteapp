@@ -83,6 +83,21 @@ func (c *Client) Login(ctx context.Context) error {
 	return c.loginLocked(ctx)
 }
 
+// Session returns the current session, or "".
+func (c *Client) Session() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.session
+}
+
+// Resume uses the session of an earlier client. If the server no longer
+// accepts it, the client logs in as usual.
+func (c *Client) Resume(session string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.session = session
+}
+
 func (c *Client) loginLocked(ctx context.Context) error {
 	body, err := json.Marshal(map[string]string{"email": c.email, "password": c.password})
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/sagarthakore/noteapp/internal/cli"
 	"github.com/sagarthakore/noteapp/internal/config"
 	"github.com/sagarthakore/noteapp/internal/joplin"
 	"github.com/sagarthakore/noteapp/internal/store"
@@ -47,11 +49,33 @@ func run() error {
 	reset := flag.Bool("reset", false, "delete the local copy of the notes, to download everything again")
 	cfgPath := flag.String("config", "", "path to config file (default: OS config dir)")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Usage = func() {
+		out := flag.CommandLine.Output()
+		fmt.Fprint(out, "noteapp opens the app; noteapp <command> works with the notes from the command line.\n\nFlags:\n")
+		flag.PrintDefaults()
+		fmt.Fprint(out, "\n"+cli.Overview())
+	}
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println("noteapp", appVersion())
 		return nil
+	}
+	// Checked first, so that help works without an account.
+	var command *cli.Request
+	if flag.NArg() > 0 {
+		if *setup || *syncOnly || *reset {
+			return errors.New("--setup, --sync and --reset don't go with a command")
+		}
+		req, help, err := cli.Prepare(flag.Args(), os.Stdin)
+		if err != nil {
+			return err
+		}
+		if help != "" {
+			fmt.Print(help)
+			return nil
+		}
+		command = &req
 	}
 	path := *cfgPath
 	if path == "" {
@@ -66,10 +90,13 @@ func run() error {
 		return err
 	}
 	a := &app{cfg: cfg, path: path}
+	if command != nil {
+		return a.command(*command, os.Stdout, os.Stderr)
+	}
 	opts := ui.AppOptions{Connect: a.connect, OpenForm: *setup, OpaqueBackground: cfg.OpaqueBackground}
 	if cfg.Configured() {
 		db := a.db(cfg)
-		st, err := store.Open(db)
+		st, err := a.open(cfg)
 		if err != nil {
 			return err
 		}
@@ -93,6 +120,7 @@ func run() error {
 			}
 		}
 		opts.Main = &main
+		a.serve(cfg, main)
 	} else if *syncOnly || *reset {
 		return errors.New("no account is set up yet; run noteapp first")
 	}
@@ -101,12 +129,15 @@ func run() error {
 	program := ui.NewApp(opts)
 	_, err = tea.NewProgram(program, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	program.Close()
-	if err != nil {
-		return err
-	}
 	// Logging in to an account may still be finishing.
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.commands != nil {
+		a.commands.Close()
+	}
+	if err != nil {
+		return err
+	}
 	last := program.Session()
 	if last == nil {
 		return nil
@@ -132,6 +163,85 @@ type app struct {
 	mu    sync.Mutex
 	cfg   *config.Config
 	store *store.Store
+	// commands takes the commands run while the app is open.
+	commands *cli.Server
+}
+
+func (a *app) socket(cfg *config.Config) string {
+	return filepath.Join(cfg.DataDir(a.path), "app.sock")
+}
+
+// serve lets commands use the notes the app has open.
+func (a *app) serve(cfg *config.Config, opts ui.Options) {
+	if a.commands != nil {
+		a.commands.Close()
+	}
+	// The app works without; commands then say that they can't reach it.
+	a.commands, _ = cli.Serve(a.socket(cfg), cli.Backend{Store: opts.Store, Sync: opts.Sync, Live: true})
+}
+
+// lockWait is how long to wait for a command that has the notes open.
+const lockWait = 10 * time.Second
+
+// open opens the notes. If a command is using them it waits, but not if the
+// app is.
+func (a *app) open(cfg *config.Config) (*store.Store, error) {
+	for start := time.Now(); ; {
+		st, err := store.Open(a.db(cfg))
+		if !errors.Is(err, store.ErrInUse) || time.Since(start) > lockWait || cli.Running(a.socket(cfg)) {
+			return st, err
+		}
+	}
+}
+
+// command carries out a command: in the app if it is open, and otherwise
+// here.
+func (a *app) command(req cli.Request, stdout, stderr io.Writer) error {
+	if !a.cfg.Configured() {
+		return errors.New("no account is set up yet; run noteapp first")
+	}
+	resp, err := cli.Send(a.socket(a.cfg), req)
+	if errors.Is(err, cli.ErrNotRunning) {
+		var st *store.Store
+		if st, err = a.open(a.cfg); err == nil {
+			resp = a.runHere(st, req)
+			err = st.Close()
+		} else if errors.Is(err, store.ErrInUse) {
+			// Perhaps it was only just started.
+			if resp, err = cli.Send(a.socket(a.cfg), req); errors.Is(err, cli.ErrNotRunning) {
+				err = errors.New("the notes are in use; if noteapp is open, close it and open it again, or else try once more")
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(stdout, resp.Out)
+	for _, w := range resp.Warnings {
+		fmt.Fprintln(stderr, "noteapp: warning:", w)
+	}
+	if resp.Err != "" {
+		return errors.New(resp.Err)
+	}
+	return nil
+}
+
+func (a *app) runHere(st *store.Store, req cli.Request) cli.Response {
+	b := cli.Backend{Store: st}
+	password, err := a.cfg.ResolvePassword()
+	if err != nil {
+		b.Sync = func(context.Context, syncer.Progress) (syncer.Result, error) { return syncer.Result{}, err }
+		return cli.Run(context.Background(), b, req)
+	}
+	client := newClient(a.cfg, password)
+	session := a.cfg.Session()
+	client.Resume(session)
+	b.Sync = syncer.New(client, st).Sync
+	resp := cli.Run(context.Background(), b, req)
+	if now := client.Session(); now != "" && now != session {
+		_ = a.cfg.StoreSession(now) // without a keyring every command logs in
+	}
+	return resp
 }
 
 func (a *app) db(cfg *config.Config) string { return filepath.Join(cfg.DataDir(a.path), "notes.db") }
@@ -253,6 +363,7 @@ func (a *app) connect(ctx context.Context, s ui.AccountSettings) (ui.Connection,
 	}
 	a.cfg, a.store = &next, st
 	conn.Options, conn.Account = a.session(client, st), accountInfo(&next)
+	a.serve(&next, conn.Options)
 	return conn, nil
 }
 
