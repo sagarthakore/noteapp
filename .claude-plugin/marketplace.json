@@ -1,0 +1,18 @@
+{
+  "name": "noteapp",
+  "description": "Manage the notes on your Joplin Server with noteapp",
+  "owner": {
+    "name": "Sagar Thakore",
+    "url": "https://github.com/sagarthakore"
+  },
+  "plugins": [
+    {
+      "name": "noteapp",
+      "description": "Find, write, edit and clean up your Joplin notes with the noteapp command",
+      "source": "./",
+      "homepage": "https://github.com/sagarthakore/noteapp",
+      "license": "MIT",
+      "category": "productivity"
+    }
+  ]
+}
