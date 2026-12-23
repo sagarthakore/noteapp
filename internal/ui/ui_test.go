@@ -108,7 +108,7 @@ func size(m *Model, w, h int) { m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 
 // press sends keys; anything that isn't a named key is typed.
 func press(m *Model, keys ...string) tea.Cmd {
-	named := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "tab": tea.KeyTab, "up": tea.KeyUp, "left": tea.KeyLeft, "right": tea.KeyRight, "bksp": tea.KeyBackspace, "down": tea.KeyDown, "ctrl+u": tea.KeyCtrlU}
+	named := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "tab": tea.KeyTab, "shift+tab": tea.KeyShiftTab, "up": tea.KeyUp, "left": tea.KeyLeft, "right": tea.KeyRight, "bksp": tea.KeyBackspace, "down": tea.KeyDown, "ctrl+u": tea.KeyCtrlU}
 	var cmd tea.Cmd
 	for _, k := range keys {
 		if t, ok := named[k]; ok {
@@ -183,6 +183,45 @@ func TestViewFitsTerminal(t *testing.T) {
 }
 
 func view(m *Model) string { return ansi.Strip(m.View()) }
+
+func TestNewNoteNotebook(t *testing.T) {
+	m := sampleModel(t)
+	m.opts.BuiltinEditor = true
+	size(m, 120, 40)
+	where := func(keys ...string) string {
+		t.Helper()
+		open(m, "All notes")
+		if n := m.current(); n == nil || m.opts.Store.Item(n.ParentID()).Title != "Homelab" {
+			t.Fatalf("selected %+v", n)
+		}
+		press(m, "n", "New one")
+		if v := view(m); !strings.Contains(v, "New one") || !strings.Contains(v, "notebook") {
+			t.Errorf("prompt:\n%s", v)
+		}
+		press(m, keys...)
+		n := m.current()
+		if n.Title != "New one" {
+			t.Fatalf("selected %q", n.Title)
+		}
+		folder := m.opts.Store.Item(n.ParentID()).Title
+		press(m, "esc")
+		must(t, m.opts.Store.Trash(n.ID()))
+		m.refresh()
+		return folder
+	}
+	// In order: Homelab, Network inside it, Recipes 日本, Work.
+	for _, c := range []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"enter"}, "Homelab"}, {[]string{"tab", "enter"}, "Network"}, {[]string{"shift+tab", "enter"}, "Work"},
+		{[]string{"down", "down", "down", "up", "enter"}, "Recipes 日本"}, {[]string{"tab", "tab", "tab", "tab", "enter"}, "Homelab"},
+	} {
+		if got := where(c.keys...); got != c.want {
+			t.Errorf("%v: went to %q, want %q", c.keys, got, c.want)
+		}
+	}
+}
 
 func TestBrowseAndRead(t *testing.T) {
 	m := sampleModel(t)

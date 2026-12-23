@@ -26,7 +26,7 @@ type dialog struct {
 	input  textinput.Model
 	accept func(string) tea.Cmd // text dialogs
 
-	list list
+	list list                // also below the input of a text dialog
 	pick func(i int) tea.Cmd // list dialogs
 
 	confirm func() tea.Cmd // yes/no dialogs
@@ -85,6 +85,24 @@ func (m *Model) onDialogKey(msg tea.KeyMsg) tea.Cmd {
 			m.dialog = nil
 			return d.accept(strings.TrimSpace(d.input.Value()))
 		}
+		if len(d.list.items) > 0 {
+			switch key {
+			case "tab", "shift+tab":
+				step := 1
+				if key == "shift+tab" {
+					step = -1
+				}
+				n := len(d.list.items)
+				d.list.cursor = (d.list.cursor + step + n) % n
+				return nil
+			case "up":
+				d.list.move(-1)
+				return nil
+			case "down":
+				d.list.move(1)
+				return nil
+			}
+		}
 		var cmd tea.Cmd
 		d.input, cmd = d.input.Update(msg)
 		return cmd
@@ -110,10 +128,18 @@ func (m *Model) promptNewNote() tea.Cmd {
 	if todo {
 		what = "New to-do"
 	}
-	where := cleanLine(strings.Join(st.Path(folder), " › "))
-	return m.prompt(what, "in "+where, "", func(title string) tea.Cmd {
+	tree := st.Tree("")
+	hint := ""
+	if len(tree) < 2 {
+		hint = "in " + cleanLine(strings.Join(st.Path(folder), " › "))
+	}
+	var d *dialog
+	cmd := m.prompt(what, hint, "", func(title string) tea.Cmd {
 		if title == "" {
 			return nil
+		}
+		if at := d.list.selected(); at != nil {
+			folder = at.id
 		}
 		n, err := st.CreateNote(folder, title, "", todo)
 		m.report(err, "created "+title)
@@ -126,6 +152,14 @@ func (m *Model) promptNewNote() tea.Cmd {
 		}
 		return m.edit(n)
 	})
+	d = m.dialog
+	if len(tree) > 1 {
+		for _, f := range tree {
+			d.list.items = append(d.list.items, m.folderItem(f))
+		}
+		d.list.selectKey(item{kind: kindFolder, id: folder}.key())
+	}
+	return cmd
 }
 
 func (m *Model) promptNewFolder() tea.Cmd {

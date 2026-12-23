@@ -103,6 +103,9 @@ Press `z` in an open note to keep the lists next to it.
 | `y` | copy text | `E` | built-in editor / your own |
 | | | `A` | server and account |
 
+A new note goes into the notebook you are in or, in All notes and other lists, the one of the selected
+note. `tab` or `↑` `↓` picks another while you type the title.
+
 In the sidebar, `N` adds a notebook, `r` renames it, `d` moves it to the trash and `space` folds it.
 
 In the trash, `d` permanently deletes the selected note, or notebook with everything in it, after

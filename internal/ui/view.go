@@ -384,6 +384,8 @@ func (m *Model) hints() []helpEntry {
 		return []helpEntry{{"y", "yes"}, {"n", "no"}}
 	case m.dialog != nil && m.dialog.pick != nil:
 		return []helpEntry{{"↑/↓", "move"}, {"enter", "choose"}, {"esc", "cancel"}}
+	case m.dialog != nil && len(m.dialog.list.items) > 0:
+		return []helpEntry{{"tab", "notebook"}, {"enter", "create"}, {"esc", "cancel"}}
 	case m.dialog != nil:
 		return []helpEntry{{"enter", "save"}, {"esc", "cancel"}}
 	case m.ed != nil:
@@ -479,6 +481,11 @@ func (m *Model) viewDialog(h int) string {
 	default:
 		d.input.Width = inner - 7
 		lines = append(lines, "  "+d.input.View())
+		if n := len(d.list.items); n > 0 {
+			lines = append(lines, "", "  "+sSub.Render("in notebook"))
+			rows := max(1, min(n, 8, h-len(lines)-3))
+			lines = append(lines, strings.Split(d.list.render(inner, rows, cTeal, true), "\n")...)
+		}
 	}
 	return m.panel(box(w, min(h, len(lines)+3), d.title, "", strings.Join(lines, "\n"), cTeal, true), cMantle, w)
 }
