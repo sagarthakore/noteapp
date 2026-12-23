@@ -46,7 +46,7 @@ var helpSections = []helpSection{
 		{"enter", "open"},
 		{"esc", "back"},
 		{"/", "search"},
-		{"z", "show only the note"},
+		{"z", "lists beside the open note"},
 	}},
 	{"General", []helpEntry{
 		{"s", "sync now"},
@@ -86,7 +86,7 @@ func (m *Model) onKey(msg tea.KeyMsg) tea.Cmd {
 	case "?":
 		m.showHelp = true
 	case "/":
-		m.reading, m.searching, m.typing, m.focus = false, true, true, paneList
+		m.searching, m.typing, m.focus = true, true, paneList
 		m.search.CursorEnd()
 		m.fillNotes()
 		return m.search.Focus()
@@ -108,8 +108,6 @@ func (m *Model) onKey(msg tea.KeyMsg) tea.Cmd {
 		m.setFocus(m.focus + 1)
 	case "esc", "backspace":
 		switch {
-		case m.reading:
-			m.reading = false
 		case m.focus == paneNote:
 			m.setFocus(paneList)
 		case m.searching:
@@ -119,10 +117,10 @@ func (m *Model) onKey(msg tea.KeyMsg) tea.Cmd {
 			m.setFocus(paneSide)
 		}
 	case "z":
-		if m.reading {
-			m.reading = false
+		if m.focus == paneNote {
+			m.beside = !m.beside
 		} else if m.current() != nil {
-			m.reading, m.focus = true, paneNote
+			m.beside, m.focus = false, paneNote
 		}
 	case "s":
 		m.syncLoud = true
@@ -165,9 +163,6 @@ func (m *Model) setFocus(p paneID) {
 	p = max(paneSide, min(paneNote, p))
 	if p == paneNote && m.current() == nil {
 		p = min(m.focus, paneList)
-	}
-	if p != paneNote {
-		m.reading = false
 	}
 	m.focus = p
 }

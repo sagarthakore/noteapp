@@ -83,7 +83,7 @@ type Model struct {
 	version uint64 // store version the lists show
 	sort    sortOrder
 	focus   paneID
-	reading bool // only the note is shown
+	beside  bool // keep the lists next to an open note
 
 	side   list
 	folded map[string]bool   // notebooks folded in the sidebar

@@ -64,13 +64,28 @@ func (m *Model) spinner() string { return spinnerFrames[m.frame%len(spinnerFrame
 
 // --- layout ---
 
-// widths returns the width of each pane, 0 for the ones that don't fit. On
+// noteOnly reports whether the note has the window to itself: from when it is
+// opened to read or edit until going back to the list.
+func (m *Model) noteOnly() bool { return m.focus == paneNote && !m.beside }
+
+// noteLayout returns the width of the text in a note pane, and the margin left
+// of it. A note on its own is centered.
+func (m *Model) noteLayout(w int) (textW, margin int) {
+	inner := w - 2
+	textW, margin = min(maxTextWidth, inner-2*noteMargin), noteMargin
+	if m.noteOnly() {
+		margin = max(noteMargin, (inner-textW)/2)
+	}
+	return textW, margin
+}
+
+// widths returns the width of each pane, 0 for the ones that aren't shown. On
 // narrower terminals the panes around the focused one are shown.
 func (m *Model) widths() (w [3]int) {
 	side := max(24, min(34, m.width/5))
 	notes := max(34, min(50, m.width*3/10))
 	switch {
-	case m.reading:
+	case m.noteOnly():
 		w[paneNote] = m.width
 	case m.width >= threePaneWidth:
 		w = [3]int{side, notes, m.width - side - notes}
@@ -261,12 +276,7 @@ func (m *Model) viewNote(w, h int) string {
 	if n == nil {
 		return box(w, h, "Note", "", "\n  "+sFaint.Render("no note selected"), noteAccent, focused)
 	}
-	inner := w - 2
-	textW := min(maxTextWidth, inner-2*noteMargin)
-	margin := noteMargin
-	if m.reading {
-		margin = max(noteMargin, (inner-textW)/2)
-	}
+	textW, margin := m.noteLayout(w)
 	indent := strings.Repeat(" ", margin)
 
 	head := m.noteHead(n, textW)
@@ -282,16 +292,27 @@ func (m *Model) viewNote(w, h int) string {
 	if last > 0 {
 		info = fmt.Sprintf("%d%%", m.noteTop*100/last)
 	}
-	return box(w, h, titleOf(n), info, strings.Join(lines, "\n"), noteAccent, focused)
+	return box(w, h, m.noteTitle(n, w-8-lipgloss.Width(info)), info, strings.Join(lines, "\n"), noteAccent, focused)
 }
 
-// noteHead is the fixed part above the text: where the note is, its tags and
-// when it was edited.
+// noteTitle is "Notebook - Note", or only the note's title if both don't fit.
+func (m *Model) noteTitle(n *joplin.Item, w int) string {
+	title := titleOf(n)
+	if path := m.opts.Store.Path(n.ParentID()); len(path) > 0 {
+		notebook := cleanLine(path[len(path)-1])
+		if full := notebook + " - " + title; notebook != "" && lipgloss.Width(full) <= w {
+			return full
+		}
+	}
+	return title
+}
+
+// noteHead is the fixed part above the text: the note's tags and when it was
+// edited.
 func (m *Model) noteHead(n *joplin.Item, w int) []string {
-	where := fg(cBlue).Render(cleanLine(strings.Join(m.opts.Store.Path(n.ParentID()), " › ")))
-	tags := ""
+	var tags []string
 	for _, t := range m.opts.Store.TagsOf(n.ID()) {
-		tags += "  " + fg(cTeal).Render("#"+cleanLine(t))
+		tags = append(tags, fg(cTeal).Render("#"+cleanLine(t)))
 	}
 	edited := sDim.Render("edited " + ago(n.UserUpdated()))
 	right := edited
@@ -310,7 +331,7 @@ func (m *Model) noteHead(n *joplin.Item, w int) []string {
 		right = b + "  " + edited
 	}
 	return []string{
-		spreadFirstFit(where+tags, []string{right, edited}, w),
+		spreadFirstFit(strings.Join(tags, "  "), []string{right, edited}, w),
 		fg(cSurface1).Render(strings.Repeat("─", w)),
 		"",
 	}
@@ -365,10 +386,16 @@ func (m *Model) hints() []helpEntry {
 		return []helpEntry{{"enter", "open"}, {"n", "new note"}, {"N", "new notebook"}, {"/", "search"}, {"q", "quit"}, {"?", "keys"}}
 	case at.kind == kindTrash && !m.searching:
 		return []helpEntry{{"R", "restore"}, {"d", "delete"}, {"esc", "back"}, {"?", "keys"}}
-	case m.reading:
-		return []helpEntry{{"e", "edit"}, {"o", "links"}, {"y", "copy"}, {"z", "show lists"}, {"?", "keys"}}
 	case m.focus == paneNote:
-		return []helpEntry{{"e", "edit"}, {"o", "links"}, {"y", "copy"}, {"z", "only this note"}, {"esc", "back"}, {"?", "keys"}}
+		h := []helpEntry{{"esc", "back"}, {"e", "edit"}, {"o", "links"}, {"y", "copy"}}
+		switch {
+		case m.width < twoPaneWidth: // no room for the lists
+		case m.beside:
+			h = append(h, helpEntry{"z", "hide lists"})
+		default:
+			h = append(h, helpEntry{"z", "show lists"})
+		}
+		return append(h, helpEntry{"?", "keys"})
 	}
 	h := []helpEntry{{"n", "new"}, {"e", "edit"}, {"/", "search"}, {"t", "tags"}, {"m", "move"}, {"d", "trash"}, {"?", "keys"}}
 	if n := m.current(); n != nil && n.IsTodo() {

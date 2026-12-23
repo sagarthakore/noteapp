@@ -11,6 +11,7 @@ import (
 
 	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/sagarthakore/noteapp/internal/joplin"
 )
@@ -314,22 +315,17 @@ func (m *Model) viewEditor(w, h int) string {
 	if n == nil {
 		n = e.note // deleted elsewhere in the meantime
 	}
-	inner := w - 2
-	textW := min(maxTextWidth, inner-2*noteMargin)
-	margin := noteMargin
-	if m.reading {
-		margin = max(noteMargin, (inner-textW)/2)
-	}
+	textW, margin := m.noteLayout(w)
 	lines := m.noteHead(n, textW)
 	e.x, e.y = m.width-w+1+margin, 1+len(lines)
 	lines = append(lines, e.render(textW, max(1, h-2-len(lines)))...)
 	for i, l := range lines {
 		lines[i] = strings.Repeat(" ", margin) + l
 	}
-	title := "✎ " + titleOf(n)
+	info := fmt.Sprintf("line %d of %d", e.cur.line+1, len(e.lines))
+	title := "✎ " + m.noteTitle(n, w-12-lipgloss.Width(info))
 	if e.rev != e.savedRev {
 		title += " •"
 	}
-	info := fmt.Sprintf("line %d of %d", e.cur.line+1, len(e.lines))
 	return box(w, h, title, info, strings.Join(lines, "\n"), noteAccent, true)
 }

@@ -80,8 +80,12 @@ which values come from them.
 
 ## Keys
 
-Three panes: notebooks and tags, the notes in the selected one, and the note. Move between them with
-`←` `→` (or `h` `l`), or click. Narrower terminals show two panes or one, around the one you are in.
+Browse in three panes: notebooks and tags, the notes in the selected one, and a preview of the note.
+Move between them with `←` `→` (or `h` `l`), or click. Narrower terminals show two panes or one, around
+the one you are in.
+
+Opening a note to read or edit it gives it the whole window, centered; `esc` goes back to the list.
+Press `z` in an open note to keep the lists next to it.
 
 | Notes | | Moving around | |
 |---|---|---|---|
@@ -89,7 +93,7 @@ Three panes: notebooks and tags, the notes in the selected one, and the note. Mo
 | `e` | edit | `1` `2` `3` | sidebar / list / note |
 | `r` | rename | `enter` / `esc` | open / back |
 | `x` | tick to-do | `/` | search |
-| `c` | turn into to-do / note | `z` | show only the note |
+| `c` | turn into to-do / note | `z` | lists beside the open note |
 | `t` | tags | `S` | change order |
 | `m` | move | `s` | sync now |
 | `d` / `R` | trash / restore | `?` | all keys |

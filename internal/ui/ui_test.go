@@ -156,7 +156,7 @@ func TestViewFitsTerminal(t *testing.T) {
 		keys []string
 	}{
 		"list": {"Homelab", nil}, "sidebar": {"Homelab", []string{"1"}}, "note": {"Homelab", []string{"enter"}},
-		"note end": {"Homelab", []string{"enter", "G"}}, "only note": {"Homelab", []string{"z"}},
+		"note end": {"Homelab", []string{"enter", "G"}}, "note and lists": {"Homelab", []string{"enter", "z"}},
 		"all": {"All notes", []string{"G"}}, "to-dos": {"To-dos", nil}, "tag": {"docker", nil}, "empty": {"Network", nil},
 		"search": {"All notes", []string{"/", "backup"}}, "search hints": {"All notes", []string{"/"}},
 		"no results": {"All notes", []string{"/", "zzzz", "enter"}}, "help": {"All notes", []string{"?"}},
@@ -201,6 +201,24 @@ func TestBrowseAndRead(t *testing.T) {
 			t.Errorf("%q isn't shown", want)
 		}
 	}
+	if !strings.Contains(v, " Homelab - Joplin backup ") || strings.Count(v, "Homelab") != 3 { // and in the sidebar and list
+		t.Error("the notebook isn't in the note's title, or somewhere else too")
+	}
+	size(m, 72, 24)
+	if v := view(m); strings.Contains(v, "Homelab - ") && !strings.Contains(v, "Homelab - Joplin backup") {
+		t.Error("the notebook cuts off the note's title")
+	}
+	size(m, 40, 24)
+	press(m, "enter")
+	long, err := m.opts.Store.CreateNote(m.current().ParentID(), "A title that needs all the room", "", false)
+	must(t, err)
+	m.show(long.ID())
+	if v := view(m); !strings.Contains(v, " A title that needs all the room ") || strings.Contains(v, "Homelab - ") {
+		t.Errorf("the note's title has no priority over the notebook:\n%s", v)
+	}
+	m.show(m.opts.Store.Search("nightly pg_dump")[0].ID())
+	press(m, "2")
+	size(m, 130, 40)
 	if id := m.opts.Store.Search("restore steps")[0].ID(); strings.Contains(v, id) {
 		t.Error("an internal link target is shown")
 	}
@@ -231,16 +249,18 @@ func TestPanes(t *testing.T) {
 	}
 	size(m, 130, 40)
 	for _, c := range []struct {
-		key     string
-		focus   paneID
-		reading bool
+		key   string
+		focus paneID
+		alone bool // the note has the window to itself
 	}{
-		{"left", paneSide, false}, {"left", paneSide, false}, {"enter", paneList, false}, {"enter", paneNote, false},
-		{"right", paneNote, false}, {"tab", paneSide, false}, {"tab", paneList, false}, {"3", paneNote, false},
-		{"esc", paneList, false}, {"z", paneNote, true}, {"esc", paneNote, false}, {"z", paneNote, true}, {"left", paneList, false},
+		{"left", paneSide, false}, {"left", paneSide, false}, {"enter", paneList, false}, {"enter", paneNote, true},
+		{"right", paneNote, true}, {"tab", paneSide, false}, {"tab", paneList, false}, {"3", paneNote, true},
+		{"z", paneNote, false}, {"esc", paneList, false}, {"enter", paneNote, false}, {"z", paneNote, true},
+		{"esc", paneList, false}, {"z", paneNote, true}, {"left", paneList, false},
 	} {
-		if press(m, c.key); m.focus != c.focus || m.reading != c.reading {
-			t.Errorf("after %s: pane %d, reading %v", c.key, m.focus, m.reading)
+		press(m, c.key)
+		if w := m.widths(); m.focus != c.focus || (w == [3]int{0, 0, 130}) != c.alone {
+			t.Errorf("after %s: pane %d, widths %v", c.key, m.focus, w)
 		}
 	}
 	open(m, "Network") // empty

@@ -314,8 +314,39 @@ func TestEditorWrapsAndScrolls(t *testing.T) {
 	}
 }
 
+// An open note fills the window with its text in the middle, also when edited
+// straight from the list, and closing it brings the lists back.
+func TestNoteIsCentered(t *testing.T) {
+	m := editing(t, strings.Repeat("0123456789", 30))
+	for _, sz := range []struct{ width, margin, text int }{{200, 49, 100}, {130, 14, 100}, {90, 2, 84}, {60, 2, 54}} {
+		size(m, sz.width, 30)
+		m.View()
+		if textW, margin := m.noteLayout(sz.width); m.widths() != [3]int{0, 0, sz.width} || textW != sz.text || margin != sz.margin || m.ed.x != margin+1 {
+			t.Errorf("at %d: widths %v, text %d, margin %d, editor at %d", sz.width, m.widths(), textW, margin, m.ed.x)
+		}
+	}
+	size(m, 130, 40)
+	if typeKeys(m, "esc"); m.focus != paneList || !strings.Contains(view(m), "Notebooks") {
+		t.Error("the lists aren't back")
+	}
+	if press(m, "enter"); strings.Contains(view(m), "Notebooks") {
+		t.Error("the lists are still there when reading")
+	}
+	typeKeys(m, "e")
+	if typeKeys(m, "esc"); !m.noteOnly() {
+		t.Error("editing while reading didn't return to the note")
+	}
+}
+
 func TestEditorMouse(t *testing.T) {
+	for _, beside := range []bool{false, true} {
+		testEditorMouse(t, beside)
+	}
+}
+
+func testEditorMouse(t *testing.T, beside bool) {
 	m := editing(t, strings.Repeat("filler\n", 100)+"click here please")
+	m.beside = beside
 	typeKeys(m, "ctrl+end")
 	x, y := -1, -1
 	for i, l := range strings.Split(view(m), "\n") {
@@ -336,9 +367,11 @@ func TestEditorMouse(t *testing.T) {
 	if got := m.ed.selected(); got != "here" {
 		t.Errorf("dragging selected %q", got)
 	}
-	mouse(2, 5, tea.MouseActionPress, tea.MouseButtonLeft)
-	if m.ed.selected() != "here" || m.focus != paneNote {
-		t.Error("a click outside did something")
+	if beside {
+		mouse(2, 5, tea.MouseActionPress, tea.MouseButtonLeft)
+		if m.ed.selected() != "here" || m.focus != paneNote {
+			t.Error("a click outside did something")
+		}
 	}
 	was := m.ed.topLine
 	mouse(x, y, tea.MouseActionPress, tea.MouseButtonWheelUp)
