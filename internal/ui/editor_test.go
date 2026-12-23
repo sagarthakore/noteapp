@@ -180,12 +180,12 @@ func TestEditorDraft(t *testing.T) {
 		l, _ := filepath.Glob(filepath.Join(m.opts.DraftDir, "*.md"))
 		return l
 	}
-	m.Update(tickMsg{})
+	m.Update(tickMsg{m})
 	if len(drafts()) != 0 {
 		t.Error("a draft without a change")
 	}
 	typeKeys(m, "a")
-	m.Update(tickMsg{})
+	m.Update(tickMsg{m})
 	typeKeys(m, "b")
 	m.Close()
 	if d := drafts(); len(d) != 1 {

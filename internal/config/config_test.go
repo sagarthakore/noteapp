@@ -10,7 +10,7 @@ import (
 )
 
 func TestSaveAndLoad(t *testing.T) {
-	for _, v := range []string{serverEnvVar, emailEnvVar, passwordEnvVar} {
+	for _, v := range []string{ServerEnvVar, EmailEnvVar, PasswordEnvVar} {
 		t.Setenv(v, "")
 	}
 	path := filepath.Join(t.TempDir(), "sub", "config.toml")
@@ -35,8 +35,8 @@ func TestSaveAndLoad(t *testing.T) {
 	if got.DataDir(path) == other.DataDir(path) {
 		t.Error("two accounts share a data directory")
 	}
-	t.Setenv(serverEnvVar, "http://other:1")
-	t.Setenv(passwordEnvVar, "pw")
+	t.Setenv(ServerEnvVar, "http://other:1")
+	t.Setenv(PasswordEnvVar, "pw")
 	got, _ = Load(path)
 	if pw, err := got.ResolvePassword(); got.ServerURL != "http://other:1" || pw != "pw" || err != nil {
 		t.Errorf("environment ignored: %+v %q %v", got, pw, err)
@@ -74,6 +74,41 @@ func TestSaveBuiltinEditor(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); string(got) != broken {
 		t.Errorf("broken file was changed to %q", got)
+	}
+}
+
+func TestSaveAccount(t *testing.T) {
+	for _, v := range []string{ServerEnvVar, EmailEnvVar, PasswordEnvVar} {
+		t.Setenv(v, "")
+	}
+	path := filepath.Join(t.TempDir(), "new", "config.toml")
+	c := &Config{ServerURL: "https://a.example/", Email: "a@example.com", Password: `p"w\\`, BuiltinEditor: true}
+	read := func() string { data, _ := os.ReadFile(path); return string(data) }
+	save := func() {
+		t.Helper()
+		if err := c.SaveAccount(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save() // creates it
+	if got, err := Load(path); err != nil || got.ServerURL != "https://a.example" || got.Password != c.Password || !got.BuiltinEditor {
+		t.Fatalf("%+v, %v", got, err)
+	}
+
+	before := "# my notes server\r\nserver_url = \"x\"\r\nemail = \"y\"\r\npassword = \"z\"\r\n# keep\r\nsync_interval = 99\r\ninsecure_skip_verify = true"
+	_ = os.WriteFile(path, []byte(before), 0o600)
+	c.Password = ""
+	save()
+	want := "# my notes server\r\nserver_url = \"https://a.example\"\r\nemail = \"a@example.com\"\r\n# keep\r\nsync_interval = 99\r\ninsecure_skip_verify = false"
+	if got := read(); got != want {
+		t.Errorf("got %q", got)
+	}
+
+	_ = os.WriteFile(path, []byte("sync_interval = 99\n"), 0o600)
+	t.Setenv(EmailEnvVar, "env@example.com")
+	save()
+	if got := read(); got != "server_url = \"https://a.example\"\ninsecure_skip_verify = false\nsync_interval = 99\n" {
+		t.Errorf("got %q", got)
 	}
 }
 

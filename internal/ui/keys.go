@@ -52,6 +52,7 @@ var helpSections = []helpSection{
 		{"s", "sync now"},
 		{"S", "change order"},
 		{"E", "built-in editor / your own"},
+		{"A", "server and account"},
 		{"?", "toggle this help"},
 		{"q / ctrl+c", "quit"},
 	}},
@@ -148,6 +149,8 @@ func (m *Model) onKey(msg tea.KeyMsg) tea.Cmd {
 		return m.promptNewFolder()
 	case "E":
 		m.switchEditor()
+	case "A":
+		return func() tea.Msg { return openAccountMsg{} }
 	default:
 		if m.focus == paneSide {
 			return m.onSideKey(key)

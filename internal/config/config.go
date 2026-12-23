@@ -20,11 +20,18 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+// Environment variables that override the config file.
+const (
+	ServerEnvVar   = "NOTEAPP_SERVER"
+	EmailEnvVar    = "NOTEAPP_EMAIL"
+	PasswordEnvVar = "NOTEAPP_PASSWORD"
+)
+
+// ErrNoPassword means no password is saved for the account.
+var ErrNoPassword = errors.New("no password saved")
+
 const (
 	appName         = "noteapp"
-	serverEnvVar    = "NOTEAPP_SERVER"
-	emailEnvVar     = "NOTEAPP_EMAIL"
-	passwordEnvVar  = "NOTEAPP_PASSWORD"
 	defaultInterval = 60
 	minInterval     = 10
 	fileHeader      = "# noteapp configuration - see config.example.toml for all options.\n\n"
@@ -66,10 +73,10 @@ func Load(path string) (*Config, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	if v := os.Getenv(serverEnvVar); v != "" {
+	if v := os.Getenv(ServerEnvVar); v != "" {
 		cfg.ServerURL = v
 	}
-	if v := os.Getenv(emailEnvVar); v != "" {
+	if v := os.Getenv(EmailEnvVar); v != "" {
 		cfg.Email = v
 	}
 	cfg.normalize()
@@ -105,31 +112,108 @@ func (c *Config) Save(path string) error {
 	return os.WriteFile(path, buf.Bytes(), 0o600)
 }
 
-var (
-	builtinEditorLine = regexp.MustCompile(`(?m)^[ \t]*builtin_editor[ \t]*=[^\r\n]*`)
-	editorLine        = regexp.MustCompile(`(?m)^[ \t]*editor[ \t]*=[^\r\n]*(\r?\n|$)`)
-)
-
-// SaveBuiltinEditor changes only that setting in the file at path, keeping
-// everything else in it, comments included.
+// SaveBuiltinEditor changes only that setting in the file at path.
 func SaveBuiltinEditor(path string, on bool) error {
+	return change(path, []setting{{"builtin_editor", on, "editor"}},
+		func(c *Config) bool { return c.BuiltinEditor == on })
+}
+
+// SaveAccount writes the server and login to the file at path, creating it if
+// needed and otherwise leaving everything else in it alone. Values that come
+// from the environment are not written.
+func (c *Config) SaveAccount(path string) error {
+	c.normalize()
+	env := EnvOverrides()
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		file := *c
+		if env.ServerURL {
+			file.ServerURL = ""
+		}
+		if env.Email {
+			file.Email = ""
+		}
+		return file.Save(path)
+	}
+	set := []setting{{"insecure_skip_verify", c.InsecureSkipVerify, ""}}
+	if c.Password != "" {
+		set = append(set, setting{"password", c.Password, "email"})
+	} else {
+		set = append(set, setting{"password", nil, ""})
+	}
+	if !env.Email {
+		set = append(set, setting{"email", c.Email, "server_url"})
+	}
+	if !env.ServerURL {
+		set = append(set, setting{"server_url", c.ServerURL, ""})
+	}
+	return change(path, set, func(f *Config) bool {
+		return f.InsecureSkipVerify == c.InsecureSkipVerify && f.Password == c.Password &&
+			(env.Email || f.Email == c.Email) && (env.ServerURL || f.ServerURL == c.ServerURL)
+	})
+}
+
+// setting is a value to write to the config file, nil to remove it. A new one
+// goes below the line of the setting named by after, or else to the top.
+type setting struct {
+	key   string
+	value any
+	after string
+}
+
+// change edits single lines of the config file, keeping everything else in
+// it, comments included. ok checks the result before it is written.
+func change(path string, set []setting, ok func(*Config) bool) error {
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	text, line := string(data), fmt.Sprintf("builtin_editor = %t", on)
-	if at := builtinEditorLine.FindStringIndex(text); at != nil {
-		text = text[:at[0]] + line + text[at[1]:]
-	} else if at := editorLine.FindStringIndex(text); at != nil && strings.HasSuffix(text[:at[1]], "\n") {
-		text = text[:at[1]] + line + "\n" + text[at[1]:]
-	} else {
-		text = line + "\n" + text
+	text := string(data)
+	find := func(key string) []int {
+		return regexp.MustCompile(`(?m)^[ \t]*` + key + `[ \t]*=[^\r\n]*(\r?\n|$)`).FindStringIndex(text)
+	}
+	for _, s := range set {
+		at := find(s.key)
+		if s.value == nil {
+			if at != nil {
+				text = text[:at[0]] + text[at[1]:]
+			}
+			continue
+		}
+		var line bytes.Buffer
+		if err := toml.NewEncoder(&line).Encode(map[string]any{s.key: s.value}); err != nil {
+			return err
+		}
+		if at == nil {
+			at = []int{0, 0}
+			if s.after != "" {
+				if a := find(s.after); a != nil && strings.HasSuffix(text[:a[1]], "\n") {
+					at = []int{a[1], a[1]}
+				}
+			}
+			text = text[:at[0]] + line.String() + text[at[0]:]
+			continue
+		}
+		end := text[at[0]:at[1]]
+		end = end[len(strings.TrimRight(end, "\r\n")):]
+		text = text[:at[0]] + strings.TrimRight(line.String(), "\n") + end + text[at[1]:]
 	}
 	var check Config
-	if _, err := toml.Decode(text, &check); err != nil || check.BuiltinEditor != on {
-		return fmt.Errorf("couldn't change builtin_editor in %s; edit it there", path)
+	if _, err := toml.Decode(text, &check); err != nil || !ok(&check) {
+		return fmt.Errorf("couldn't change the settings in %s; edit it there", path)
 	}
 	return os.WriteFile(path, []byte(text), 0o600)
+}
+
+// Overrides tells which settings come from environment variables; those can't
+// be changed in the app.
+type Overrides struct{ ServerURL, Email, Password bool }
+
+// EnvOverrides reports the environment variables that are set.
+func EnvOverrides() Overrides {
+	return Overrides{
+		ServerURL: os.Getenv(ServerEnvVar) != "", Email: os.Getenv(EmailEnvVar) != "",
+		Password: os.Getenv(PasswordEnvVar) != "",
+	}
 }
 
 func (c *Config) account() string { return c.Email + "@" + c.ServerURL }
@@ -144,7 +228,7 @@ func (c *Config) DataDir(configPath string) string {
 // ResolvePassword returns the password from, in order: NOTEAPP_PASSWORD, the
 // config file, the OS keyring.
 func (c *Config) ResolvePassword() (string, error) {
-	if v := os.Getenv(passwordEnvVar); v != "" {
+	if v := os.Getenv(PasswordEnvVar); v != "" {
 		return v, nil
 	}
 	if c.Password != "" {
@@ -152,10 +236,10 @@ func (c *Config) ResolvePassword() (string, error) {
 	}
 	pw, err := keyring.Get(appName, c.account())
 	if errors.Is(err, keyring.ErrNotFound) {
-		return "", fmt.Errorf("no password stored for %s; run `noteapp --setup` or set %s", c.account(), passwordEnvVar)
+		return "", fmt.Errorf("%w for %s; run `noteapp --setup` or set %s", ErrNoPassword, c.account(), PasswordEnvVar)
 	}
 	if err != nil {
-		return "", fmt.Errorf("reading password from OS keyring: %w (set %s instead)", err, passwordEnvVar)
+		return "", fmt.Errorf("reading password from OS keyring: %w (set %s instead)", err, PasswordEnvVar)
 	}
 	return pw, nil
 }

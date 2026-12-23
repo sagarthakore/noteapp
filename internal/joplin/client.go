@@ -54,6 +54,7 @@ type APIError struct {
 	Status  int
 	Code    string
 	Message string
+	foreign bool // not from a Joplin Server; most likely a reverse proxy
 }
 
 func (e *APIError) Error() string {
@@ -99,7 +100,7 @@ func (c *Client) loginLocked(ctx context.Context) error {
 		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(data, &s); err != nil || s.ID == "" {
-		return errors.New("this doesn't look like a Joplin Server (unexpected login response)")
+		return fmt.Errorf("%w (unexpected login response)", errNotJoplin)
 	}
 	c.session = s.ID
 	return nil
@@ -146,13 +147,13 @@ func apiError(resp *http.Response) error {
 		Error string `json:"error"`
 		Code  any    `json:"code"`
 	}
-	if json.Unmarshal(data, &j) == nil {
+	if json.Unmarshal(data, &j) == nil && j.Error != "" {
 		e.Message = j.Error
 		if s, ok := j.Code.(string); ok {
 			e.Code = s
 		}
 	} else {
-		// Not from Joplin; most likely a reverse proxy's error page.
+		e.foreign = true
 		e.Message = fmt.Sprintf("server returned HTTP %d (not a Joplin Server response)", resp.StatusCode)
 	}
 	return e

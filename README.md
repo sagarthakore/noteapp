@@ -40,15 +40,12 @@ it yourself, e.g. in `~/.zshrc` or `~/.bashrc`:
 export PATH="$PATH:$(go env GOPATH)/bin"
 ```
 
-Then run `noteapp`; the first launch asks for your server's URL, email and password. The account
-must have been synced with a Joplin app at least once.
-
 See [`config.example.toml`](config.example.toml) for all options.
 
 | Command | |
 |---|---|
 | `noteapp` | open the app |
-| `noteapp --setup` | change the server or password |
+| `noteapp --setup` | open with the server and account form |
 | `noteapp --sync` | sync once and exit |
 | `noteapp --reset` | delete the local copy and download everything again next time |
 
@@ -63,6 +60,23 @@ go build -trimpath -ldflags "-s -w" -o noteapp.exe .   # Windows
 ```sh
 go build -trimpath -ldflags "-s -w" -o noteapp .       # macOS / Linux
 ```
+
+## First run
+
+The first launch asks for your server's address, email and password, and logs in before saving
+anything. If something is wrong, it says what (wrong password, server unreachable, untrusted
+certificate, …) and keeps what you typed. The account must have been synced with a Joplin app at
+least once.
+
+Without `http://` or `https://`, noteapp uses https; on your local network it also tries http. The
+password goes in the OS keyring. If there is none, noteapp offers to keep it in the config file.
+
+**Another server or user:** press `A` at any time. Each account's notes are kept apart on this
+computer, along with changes that haven't been sent yet, and its password stays in the keyring, so
+you can switch back without typing it again.
+
+`NOTEAPP_SERVER`, `NOTEAPP_EMAIL` and `NOTEAPP_PASSWORD` override the config file; the form shows
+which values come from them.
 
 ## Keys
 
@@ -81,6 +95,7 @@ Three panes: notebooks and tags, the notes in the selected one, and the note. Mo
 | `d` / `R` | trash / restore | `?` | all keys |
 | `o` | links and attachments | `q` | quit |
 | `y` | copy text | `E` | built-in editor / your own |
+| | | `A` | server and account |
 
 In the sidebar, `N` adds a notebook, `r` renames it, `d` moves it to the trash and `space` folds it.
 

@@ -155,8 +155,11 @@ func styleInput(ti *textinput.Model) {
 }
 
 type (
-	tickMsg     time.Time
+	// tickMsg and syncDoneMsg say who they are for: after switching to
+	// another account, those of the last one still come in.
+	tickMsg     struct{ m *Model }
 	syncDoneMsg struct {
+		run *progress
 		res syncer.Result
 		err error
 	}
@@ -171,7 +174,7 @@ func (m *Model) tick() tea.Cmd {
 	if m.syncing || m.flash != "" {
 		d = fastTick
 	}
-	return tea.Tick(d, func(t time.Time) tea.Msg { return tickMsg(t) })
+	return tea.Tick(d, func(time.Time) tea.Msg { return tickMsg{m} })
 }
 
 // Init implements tea.Model.
@@ -179,7 +182,7 @@ func (m *Model) Init() tea.Cmd {
 	if m.opts.Notice != "" {
 		m.flashError(errors.New(m.opts.Notice))
 	}
-	return tea.Batch(m.startSync(), m.tick(), tea.SetWindowTitle("noteapp"))
+	return tea.Batch(m.startSync(), m.tick())
 }
 
 // Update implements tea.Model.
@@ -195,6 +198,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.width, m.height = msg.Width, msg.Height
 		return nil
 	case tickMsg:
+		if msg.m != m {
+			return nil
+		}
 		return tea.Batch(m.onTick(), m.tick())
 	case syncDoneMsg:
 		return m.onSyncDone(msg)
@@ -268,7 +274,7 @@ func (m *Model) startSync() tea.Cmd {
 			p.done.Store(int64(done))
 			p.total.Store(int64(total))
 		})
-		return syncDoneMsg{res, err}
+		return syncDoneMsg{p, res, err}
 	}
 }
 
@@ -281,6 +287,9 @@ func (m *Model) changed() {
 }
 
 func (m *Model) onSyncDone(msg syncDoneMsg) tea.Cmd {
+	if msg.run != m.progress {
+		return nil
+	}
 	loud := m.syncLoud
 	m.syncing, m.syncLoud = false, false
 	m.nextSync = time.Now().Add(m.opts.Interval)
@@ -288,7 +297,11 @@ func (m *Model) onSyncDone(msg syncDoneMsg) tea.Cmd {
 	m.syncErr = msg.err
 	if msg.err != nil {
 		if first || loud {
-			m.flashError(fmt.Errorf("sync: %w", msg.err))
+			err := fmt.Errorf("sync: %w", msg.err)
+			if joplin.Diagnose(msg.err) == joplin.ProblemLogin || errors.Is(msg.err, ErrPasswordNeeded) {
+				err = fmt.Errorf("%w. Press A to log in again", err)
+			}
+			m.flashError(err)
 		}
 		return nil
 	}

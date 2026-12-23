@@ -5,14 +5,15 @@
 #   Linux:   ~/.config/noteapp/config.toml
 #   Windows: %AppData%\noteapp\config.toml
 #
-# `noteapp --setup` writes this file for you and stores the password in the
+# noteapp writes this file when you log in (press A in the app to change the
+# server or user) and stores the password in the
 # OS keyring (macOS Keychain / Secret Service / Windows Credential Manager).
 
 # Base URL of your Joplin Server, and the account to sync.
 server_url = "https://notes.example.com"
 email = "me@example.com"
 
-# Optional. Prefer the OS keyring (via --setup) or the NOTEAPP_PASSWORD
+# Optional. Prefer the OS keyring (just log in) or the NOTEAPP_PASSWORD
 # environment variable over storing the password here in plain text.
 # password = ""
 
