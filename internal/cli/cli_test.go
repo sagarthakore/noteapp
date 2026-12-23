@@ -220,6 +220,23 @@ func TestEdit(t *testing.T) {
 	d.fails("read-only: because", "create", "-title", "x", "-notebook", "Home")
 }
 
+func TestHTMLNote(t *testing.T) {
+	d := newDesk(t)
+	n := joplin.NewNote(d.st.Tree("")[0].ID(), "", "Clipped", "<p>Hi</p>", false)
+	d.ok("", "create", "-title", "Written", "-notebook", "Home")
+	n.Set("markup_language", joplin.MarkupHTML)
+	d.must(d.st.Apply([]store.Fetched{{ID: n.ID(), Item: n}}, "1"))
+	if out := d.ok("", "read", "Clipped"); !strings.Contains(out, "\nformat: html\n") {
+		t.Errorf("read printed %q", out)
+	}
+	if c, w := d.read("Clipped").Format, d.read("Written").Format; c != "html" || w != "markdown" {
+		t.Errorf("formats %q and %q", c, w)
+	}
+	if out := d.ok("", "read", "Written"); strings.Contains(out, "format:") {
+		t.Errorf("read printed %q", out)
+	}
+}
+
 func TestTrashAndRestore(t *testing.T) {
 	d := newDesk(t)
 	d.ok("", "create", "-title", "Old", "-notebook", "Home")

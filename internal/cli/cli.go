@@ -384,6 +384,8 @@ type noteInfo struct {
 	Updated  string   `json:"updated"`
 	Trashed  bool     `json:"trashed,omitempty"`
 	Conflict bool     `json:"conflict,omitempty"`
+	// Format is that of the text: markdown, or html for most web clippings.
+	Format string `json:"format,omitempty"`
 	// Version identifies the text.
 	Version string  `json:"version,omitempty"`
 	Body    *string `json:"body,omitempty"`
@@ -427,7 +429,10 @@ func (r *run) show(id string, body bool) error {
 	}
 	i := r.info(n)
 	text := lf(n.Body)
-	i.Version = version(text)
+	i.Version, i.Format = version(text), "markdown"
+	if n.Get("markup_language") == joplin.MarkupHTML {
+		i.Format = "html"
+	}
 	if r.options.json {
 		if body {
 			i.Body = &text
@@ -440,6 +445,9 @@ func (r *run) show(id string, body bool) error {
 	}
 	if i.Todo {
 		r.print("to-do: %s\n", map[bool]string{false: "open", true: "done"}[i.Done])
+	}
+	if i.Format != "markdown" {
+		r.print("format: %s\n", i.Format)
 	}
 	if i.Trashed {
 		r.print("in the trash: yes\n")
