@@ -21,6 +21,10 @@ email = "me@example.com"
 # to be closed).
 editor = ""
 
+# Edit notes inside noteapp instead, with the arrow keys, Home, End and
+# Delete as in any text box. E in the app switches between the two.
+builtin_editor = false
+
 # Seconds between background syncs (at least 10). Your own edits are sent
 # within a couple of seconds regardless.
 sync_interval = 60

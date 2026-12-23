@@ -23,6 +23,13 @@ var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 
 // View implements tea.Model.
 func (m *Model) View() string {
+	if !m.hold || m.screen == "" {
+		m.screen = m.draw()
+	}
+	return m.screen
+}
+
+func (m *Model) draw() string {
 	if m.width == 0 || m.height == 0 {
 		return "starting noteapp…"
 	}
@@ -246,6 +253,9 @@ func (m *Model) renderNote(n *joplin.Item, width int) {
 }
 
 func (m *Model) viewNote(w, h int) string {
+	if m.ed != nil {
+		return m.viewEditor(w, h)
+	}
 	focused := m.focus == paneNote
 	n := m.current()
 	if n == nil {
@@ -339,6 +349,8 @@ func (m *Model) hints() []helpEntry {
 		return []helpEntry{{"↑/↓", "move"}, {"enter", "choose"}, {"esc", "cancel"}}
 	case m.dialog != nil:
 		return []helpEntry{{"enter", "save"}, {"esc", "cancel"}}
+	case m.ed != nil:
+		return []helpEntry{{"ctrl+s", "save"}, {"ctrl+z", "undo"}, {"shift+arrows", "select"}, {"ctrl+q", "discard"}, {"esc", "save & close"}}
 	case m.showHelp:
 		return []helpEntry{{"esc", "close"}}
 	case m.typing:
@@ -352,7 +364,7 @@ func (m *Model) hints() []helpEntry {
 	case m.focus == paneSide:
 		return []helpEntry{{"enter", "open"}, {"n", "new note"}, {"N", "new notebook"}, {"/", "search"}, {"q", "quit"}, {"?", "keys"}}
 	case at.kind == kindTrash && !m.searching:
-		return []helpEntry{{"R", "restore"}, {"esc", "back"}, {"?", "keys"}}
+		return []helpEntry{{"R", "restore"}, {"d", "delete"}, {"esc", "back"}, {"?", "keys"}}
 	case m.reading:
 		return []helpEntry{{"e", "edit"}, {"o", "links"}, {"y", "copy"}, {"z", "show lists"}, {"?", "keys"}}
 	case m.focus == paneNote:

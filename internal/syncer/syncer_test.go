@@ -182,6 +182,96 @@ func TestIndependentEditsMerge(t *testing.T) {
 	}
 }
 
+func TestDeleteFromTrash(t *testing.T) {
+	acc := newAccount(t)
+	a, b := acc.device(), acc.device()
+	folder, note := a.note("N", "text")
+	b.Sync()
+
+	// Trashed and deleted before the server hears of either.
+	ok(t, a.Trash(note.ID()))
+	ok(t, a.Delete(note.ID()))
+	a.Sync()
+	b.Sync()
+	if _, there := acc.items()[note.ID()]; there || b.Item(note.ID()) != nil || a.Pending() != 0 {
+		t.Errorf("note still there: server %v, b %v, pending %d", there, b.Item(note.ID()), a.Pending())
+	}
+
+	_, err := a.CreateNote(folder.ID(), "Second", "", false)
+	ok(t, err)
+	ok(t, a.Trash(folder.ID()))
+	a.Sync()
+	b.Sync()
+	ok(t, b.Delete(folder.ID()))
+	b.Sync()
+	a.Sync()
+	if n := len(acc.items()); n != 0 || len(a.Trashed()) != 0 || len(a.Conflicts()) != 0 {
+		t.Errorf("%d items on the server, trash on a: %v", n, a.Trashed())
+	}
+}
+
+func TestDeletedHereButChangedElsewhere(t *testing.T) {
+	acc := newAccount(t)
+	a, b := acc.device(), acc.device()
+	_, restored := a.note("Restored", "text")
+	_, edited := a.note("Edited", "text")
+	ok(t, a.Trash(restored.ID()))
+	a.Sync()
+	b.Sync()
+	ok(t, b.Restore(restored.ID(), ""))
+	b.body(edited.ID(), "precious edit")
+	b.Sync()
+
+	ok(t, a.Delete(restored.ID()))
+	ok(t, a.Trash(edited.ID()))
+	ok(t, a.Delete(edited.ID()))
+	res, err := a.sync.Sync(context.Background(), nil)
+	ok(t, err)
+	if len(res.Skipped) != 2 || len(a.Notes()) != 2 || a.Item(edited.ID()).Body != "precious edit" || a.Pending() != 0 {
+		t.Errorf("skipped %v, notes %v, pending %d", res.Skipped, a.Notes(), a.Pending())
+	}
+	if n := len(acc.items()); n != 4 {
+		t.Errorf("%d items on the server", n)
+	}
+}
+
+func TestDeletedDuringUpload(t *testing.T) {
+	acc := newAccount(t)
+	if acc.fake == nil {
+		t.Skip("needs the fake server")
+	}
+	a := acc.device()
+	_, note := a.note("N", "one")
+	a.body(note.ID(), "two")
+	acc.fake.onPut = func() {
+		ok(t, a.Trash(note.ID()))
+		ok(t, a.Delete(note.ID()))
+	}
+	a.Sync()
+	a.Sync()
+	if _, there := acc.items()[note.ID()]; there || a.Item(note.ID()) != nil || a.Pending() != 0 {
+		t.Errorf("still there: server %v, pending %d", there, a.Pending())
+	}
+}
+
+func TestDeleteRefused(t *testing.T) {
+	acc := newAccount(t)
+	if acc.fake == nil {
+		t.Skip("needs the fake server")
+	}
+	a := acc.device()
+	_, note := a.note("N", "text")
+	ok(t, a.Trash(note.ID()))
+	a.Sync()
+	ok(t, a.Delete(note.ID()))
+	acc.fake.noDelete = true
+	res, err := a.sync.Sync(context.Background(), nil)
+	ok(t, err)
+	if len(res.Skipped) != 1 || len(a.Trashed()) != 1 || a.Pending() != 0 {
+		t.Errorf("skipped %v, trash %v, pending %d", res.Skipped, a.Trashed(), a.Pending())
+	}
+}
+
 func TestDeletedElsewhereWhileEdited(t *testing.T) {
 	acc := newAccount(t)
 	a := acc.device()

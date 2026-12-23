@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -25,7 +26,8 @@ func TestSaveAndLoad(t *testing.T) {
 	if err != nil || got.ServerURL != "https://notes.example.com" || got.SyncInterval != minInterval || !got.Configured() {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	// Windows has no such permissions; there the user's folder is private.
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("config is %v", fi.Mode())
 	}
 	other := *got
@@ -38,6 +40,40 @@ func TestSaveAndLoad(t *testing.T) {
 	got, _ = Load(path)
 	if pw, err := got.ResolvePassword(); got.ServerURL != "http://other:1" || pw != "pw" || err != nil {
 		t.Errorf("environment ignored: %+v %q %v", got, pw, err)
+	}
+}
+
+func TestSaveBuiltinEditor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, c := range []struct {
+		before string
+		on     bool
+		after  string
+	}{
+		{"", true, "builtin_editor = true\n"},
+		{"# mine\neditor = \"vim\"\n# more\nemail = \"a\"\n", true, "# mine\neditor = \"vim\"\nbuiltin_editor = true\n# more\nemail = \"a\"\n"},
+		{"email = \"a\"\r\nbuiltin_editor = true # nice\r\neditor = \"\"\r\n", false, "email = \"a\"\r\nbuiltin_editor = false\r\neditor = \"\"\r\n"},
+	} {
+		if err := os.WriteFile(path, []byte(c.before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := SaveBuiltinEditor(path, c.on); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != c.after {
+			t.Errorf("%q became %q", c.before, got)
+		}
+		if cfg, err := Load(path); err != nil || cfg.BuiltinEditor != c.on {
+			t.Errorf("loaded %+v, %v", cfg, err)
+		}
+	}
+	broken := "email = \n"
+	_ = os.WriteFile(path, []byte(broken), 0o600)
+	if err := SaveBuiltinEditor(path, true); err == nil {
+		t.Error("no error for a broken file")
+	}
+	if got, _ := os.ReadFile(path); string(got) != broken {
+		t.Errorf("broken file was changed to %q", got)
 	}
 }
 

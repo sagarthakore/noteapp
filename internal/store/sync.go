@@ -105,7 +105,8 @@ func (s *Store) Finished() error {
 // Upload is a local change waiting to be sent.
 type Upload struct {
 	Item *joplin.Item
-	// Base is the server version the edit started from; nil for new items.
+	// Base is the server version the edit or deletion started from; nil for
+	// new items.
 	Base   *joplin.Item
 	Delete bool
 }
@@ -141,8 +142,19 @@ func (s *Store) Uploaded(sent, remote *joplin.Item) error {
 	defer s.mu.Unlock()
 	id := remote.ID()
 	e := s.entries[id]
-	if e == nil || e.gone {
+	if e == nil {
 		return nil
+	}
+	if e.gone {
+		// Deleted while the upload was running. What was sent is now the
+		// version to delete, unless it was combined with an edit made
+		// elsewhere, which the user hasn't seen.
+		if sent != remote {
+			return nil
+		}
+		n := *e
+		n.base, n.remote = remote, remote.Updated()
+		return s.commit(map[string]*entry{id: &n}, nil)
 	}
 	n := &entry{typ: remote.Type, item: remote, remote: remote.Updated()}
 	if e.item == sent {
@@ -182,7 +194,18 @@ func (s *Store) Conflict(id string, remote *joplin.Item) error {
 	return s.commit(changes, nil)
 }
 
-// Forget removes a link whose deletion reached the server.
+// Undelete brings back an item whose deletion the server's version, remote,
+// rules out.
+func (s *Store) Undelete(id string, remote *joplin.Item) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.entries[id]; e == nil || !e.gone {
+		return nil
+	}
+	return s.commit(map[string]*entry{id: {typ: remote.Type, item: remote, remote: remote.Updated()}}, nil)
+}
+
+// Forget removes an item whose deletion reached the server.
 func (s *Store) Forget(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

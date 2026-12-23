@@ -181,6 +181,27 @@ func (m *Model) confirmTrash(f *joplin.Item) {
 	}
 }
 
+// confirmDelete asks before deleting something in the trash for good.
+func (m *Model) confirmDelete(it *joplin.Item) {
+	title, what := "Delete note permanently?", cleanLine(it.Title)
+	if it.Type == joplin.TypeFolder {
+		title, what = "Delete notebook permanently?", what+" and everything in it"
+	}
+	hint := what + ". This can't be undone."
+	if it.Get("share_id") != "" {
+		hint += " It is shared, so others lose it too."
+	}
+	m.dialog = &dialog{
+		title: title,
+		hint:  hint,
+		confirm: func() tea.Cmd {
+			m.report(m.opts.Store.Delete(it.ID()), "deleted permanently: "+it.Title)
+			m.setFocus(min(m.focus, paneList))
+			return nil
+		},
+	}
+}
+
 func (m *Model) pickFolder(n *joplin.Item) {
 	d := &dialog{title: "Move to", hint: cleanLine(n.Title)}
 	for _, f := range m.opts.Store.Tree("") {
@@ -342,6 +363,10 @@ type editorDoneMsg struct {
 
 // edit opens a note's text in the editor.
 func (m *Model) edit(n *joplin.Item) tea.Cmd {
+	if m.opts.BuiltinEditor {
+		m.openEditor(n)
+		return nil
+	}
 	if len(m.opts.Editor) == 0 {
 		m.flashError(errors.New("no editor found; set `editor` in the config file"))
 		return nil

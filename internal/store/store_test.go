@@ -84,6 +84,43 @@ func TestSearchTreeAndTrash(t *testing.T) {
 	}
 }
 
+func TestDelete(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notes.db")
+	s, err := Open(path)
+	must(t, err)
+	must(t, s.SetReadOnly(""))
+	home, err := s.CreateFolder("", "Home")
+	must(t, err)
+	sub, err := s.CreateFolder(home.ID(), "Garden")
+	must(t, err)
+	_, err = s.CreateNote(sub.ID(), "Roses", "", false)
+	must(t, err)
+	paint, err := s.CreateNote(home.ID(), "Paint", "", false)
+	must(t, err)
+	if s.Delete(paint.ID()) == nil || s.Item(paint.ID()) == nil {
+		t.Error("deleted a note that isn't in the trash")
+	}
+
+	// A deleted note must not come back with its notebook.
+	must(t, s.Trash(paint.ID()))
+	must(t, s.Delete(paint.ID()))
+	must(t, s.Trash(home.ID()))
+	must(t, s.Restore(home.ID(), ""))
+	if got := titles(s.Notes()); !reflect.DeepEqual(got, []string{"Roses"}) {
+		t.Errorf("after restoring: %v", got)
+	}
+
+	must(t, s.Trash(home.ID()))
+	must(t, s.Delete(home.ID()))
+	must(t, s.Close())
+	s, err = Open(path)
+	must(t, err)
+	defer s.Close()
+	if n := len(s.Trashed()) + len(s.Notes()) + len(s.Tree("")); n != 0 || s.Pending() != 4 {
+		t.Errorf("%d items left, %d pending", n, s.Pending())
+	}
+}
+
 func TestSaveBodyAfterChangeUnderneath(t *testing.T) {
 	s := open(t)
 	f, err := s.CreateFolder("", "F")

@@ -4,5 +4,8 @@
 *.exe~
 /dist/
 
-# Local config that may contain credentials
+# Local config and notes, which end up here with --config ./config.toml
 config.toml
+/accounts/
+*.db
+.env

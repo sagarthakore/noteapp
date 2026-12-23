@@ -260,14 +260,44 @@ func (s *Syncer) push(ctx context.Context, res *Result, progress Progress) error
 	return nil
 }
 
+// delete deletes an item on the server, unless it is a note or notebook that
+// was restored or edited elsewhere in the meantime.
+func (s *Syncer) delete(ctx context.Context, u store.Upload, res *Result) error {
+	id := u.Item.ID()
+	var remote *joplin.Item
+	if u.Item.Type == joplin.TypeNote || u.Item.Type == joplin.TypeFolder {
+		var err error
+		remote, err = s.server.GetItem(ctx, id)
+		if joplin.IsNotFound(err) {
+			return s.store.Forget(id)
+		}
+		if err != nil {
+			return err
+		}
+		if !remote.Deleted() && (u.Base == nil || remote.Updated() != u.Base.Updated()) {
+			res.Skipped = append(res.Skipped, fmt.Errorf("%q: not deleted, it was restored or edited elsewhere", u.Item.Title))
+			return s.store.Undelete(id, remote)
+		}
+	}
+	err := s.server.DeleteItem(ctx, id)
+	var api *joplin.APIError
+	if remote != nil && errors.As(err, &api) && api.Status == 403 {
+		// Reading it just worked, so this is about the item, not the login: a
+		// notebook someone shared without write access.
+		res.Skipped = append(res.Skipped, fmt.Errorf("%q: not deleted: %w", u.Item.Title, err))
+		return s.store.Undelete(id, remote)
+	}
+	if err != nil && !joplin.IsNotFound(err) {
+		return err
+	}
+	res.Uploaded++
+	return s.store.Forget(id)
+}
+
 func (s *Syncer) upload(ctx context.Context, u store.Upload, res *Result) error {
 	id := u.Item.ID()
 	if u.Delete {
-		if err := s.server.DeleteItem(ctx, id); err != nil && !joplin.IsNotFound(err) {
-			return err
-		}
-		res.Uploaded++
-		return s.store.Forget(id)
+		return s.delete(ctx, u, res)
 	}
 
 	send := u.Item

@@ -12,25 +12,36 @@ same notes. Single binary, in Catppuccin Mocha colors.
 
 - Notebooks and tags, note list with previews, and the note side by side
 - To-dos and instant full-text search
-- Rendered Markdown; edit in your own editor
-- Create, rename, move, tag, tick, trash and restore
+- Rendered Markdown; edit in vim (or any editor), or in a built-in one with ordinary keys
+- Create, rename, move, tag, tick, trash, restore and permanently delete
 - Open links, linked notes and attachments
 - Works offline: notes are kept on this computer and changes are sent when the server is back
 - Password kept in the OS keyring
 
 Not supported: end-to-end encryption (such accounts open read-only), note history, adding
-attachments, emptying the trash and Joplin Cloud (untested).
+attachments, emptying the whole trash at once and Joplin Cloud (untested).
 
 ## Install
 
-You need [Go](https://go.dev/dl/). In this folder:
+You need [Go](https://go.dev/dl/) 1.21 or newer; Go downloads the exact toolchain noteapp needs by
+itself. Everything is pure Go, so no C compiler is needed on any platform:
 
 ```sh
-go install .
+go install github.com/sagarthakore/noteapp@latest
 ```
 
-The binary lands in `$(go env GOPATH)/bin`. Then run `noteapp`; the first launch asks for your
-server's URL, email and password. The account must have been synced with a Joplin app at least once.
+Run the same command again to update. `noteapp --version` shows which version you have.
+
+The binary lands in Go's bin directory, `$(go env GOPATH)/bin` (`%USERPROFILE%\go\bin` on
+Windows). The Windows Go installer puts that on your PATH; on macOS and Linux you may need to add
+it yourself, e.g. in `~/.zshrc` or `~/.bashrc`:
+
+```sh
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
+
+Then run `noteapp`; the first launch asks for your server's URL, email and password. The account
+must have been synced with a Joplin app at least once.
 
 See [`config.example.toml`](config.example.toml) for all options.
 
@@ -40,6 +51,18 @@ See [`config.example.toml`](config.example.toml) for all options.
 | `noteapp --setup` | change the server or password |
 | `noteapp --sync` | sync once and exit |
 | `noteapp --reset` | delete the local copy and download everything again next time |
+
+### Build from source
+
+In a clone of this repository:
+
+```powershell
+go build -trimpath -ldflags "-s -w" -o noteapp.exe .   # Windows
+```
+
+```sh
+go build -trimpath -ldflags "-s -w" -o noteapp .       # macOS / Linux
+```
 
 ## Keys
 
@@ -57,9 +80,31 @@ Three panes: notebooks and tags, the notes in the selected one, and the note. Mo
 | `m` | move | `s` | sync now |
 | `d` / `R` | trash / restore | `?` | all keys |
 | `o` | links and attachments | `q` | quit |
-| `y` | copy text | | |
+| `y` | copy text | `E` | built-in editor / your own |
 
 In the sidebar, `N` adds a notebook, `r` renames it, `d` moves it to the trash and `space` folds it.
+
+In the trash, `d` permanently deletes the selected note, or notebook with everything in it, after
+asking. This can't be undone.
+
+### Editing
+
+By default `e` opens the note in your own editor: `editor` in the config file, `$VISUAL`, `$EDITOR`, or
+the first of nvim, vim and so on that is installed. Press `E` to switch to the built-in editor, which
+needs no vim motions, and again to switch back. The choice is remembered (`builtin_editor`).
+
+| Built-in editor | |
+|---|---|
+| arrows, `home` / `end`, `pgup` / `pgdn` | move |
+| `ctrl` + `←` / `→`, `ctrl` + `home` / `end` | by word, to the start / end of the note |
+| `shift` with any of these, or drag the mouse | select |
+| `ctrl+a` | select all |
+| `backspace` / `delete`, `ctrl+w` | delete a character, the word before |
+| `ctrl+c` / `ctrl+x` / `ctrl+v` | copy / cut / paste |
+| `ctrl+z` / `ctrl+y` | undo / redo |
+| `ctrl+s` | save |
+| `esc` | save and close |
+| `ctrl+q` | close without saving |
 
 Search takes words, `"a phrase"`, `-not`, `tag:name`, `notebook:name` and `type:todo`.
 
@@ -68,6 +113,7 @@ Search takes words, `"a phrase"`, `-not`, `tag:name`, `notebook:name` and `type:
 - Before uploading an edit, noteapp checks whether the note changed on the server. Changes to
   different parts are combined. If both sides changed the text, the server's version stays and yours
   is kept under **Conflicts**, where Joplin lists it too.
+- A note deleted from the trash here is kept if it was restored on another device in the meantime.
 - Properties noteapp doesn't know are written back untouched.
 - It only writes to accounts with a sync format it knows. If a Joplin update changes the format, the
   account becomes read-only until noteapp is updated.
@@ -86,3 +132,7 @@ Server (never one with real notes):
 docker run --rm -p 127.0.0.1:22399:22300 -e APP_BASE_URL=http://localhost:22399 joplin/server
 NOTEAPP_TEST_SERVER=http://localhost:22399 go test ./internal/syncer
 ```
+
+## License
+
+[MIT](LICENSE). noteapp is an independent project, not affiliated with Joplin.

@@ -101,8 +101,10 @@ func run() error {
 		DraftDir: filepath.Join(dir, "drafts"), FilesDir: filepath.Join(dir, "files"),
 		Interval: cfg.Interval(), OpaqueBackground: cfg.OpaqueBackground,
 	}
+	opts.BuiltinEditor = cfg.BuiltinEditor
+	opts.SaveBuiltinEditor = func(on bool) error { return config.SaveBuiltinEditor(path, on) }
 	if opts.Editor, err = cfg.EditorCommand(); err != nil {
-		opts.Notice = err.Error()
+		opts.BuiltinEditor = true
 	}
 	if left, _ := filepath.Glob(filepath.Join(opts.DraftDir, "*.md")); len(left) > 0 {
 		opts.Notice = "an edit was cut short; its text is in " + left[0] + " (delete the file to hide this)"

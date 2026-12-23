@@ -179,6 +179,7 @@ type fakeServer struct {
 	expired  bool   // reject the current session once
 	onPut    func() // runs after an upload, before it is answered
 	noCursor bool   // forget every cursor
+	noDelete bool   // refuse deletions
 }
 
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -249,6 +250,10 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = io.WriteString(w, "{}")
 	case "DELETE":
+		if f.noDelete {
+			fail(403, "", "user has no access to this share")
+			return
+		}
 		if !exists {
 			fail(404, "", "Not found: "+name)
 			return

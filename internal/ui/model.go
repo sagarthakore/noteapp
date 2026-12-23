@@ -59,6 +59,10 @@ type Options struct {
 	Label string
 	// Editor is the command that edits a file.
 	Editor []string
+	// BuiltinEditor edits notes in the app itself instead.
+	BuiltinEditor bool
+	// SaveBuiltinEditor remembers BuiltinEditor for the next start.
+	SaveBuiltinEditor func(bool) error
 	// DraftDir holds notes while they are open in the editor, FilesDir
 	// opened attachments.
 	DraftDir, FilesDir string
@@ -92,6 +96,12 @@ type Model struct {
 	typing    bool // the search box has the keyboard
 	showHelp  bool
 	dialog    *dialog
+
+	ed     *editor // the built-in editor, while it is open
+	edFrom paneID  // where to go back to
+	// hold keeps showing screen, the last one drawn, while a paste comes in.
+	hold   bool
+	screen string
 
 	// Rendered note, cached by what it depends on.
 	noteKey   string
@@ -188,6 +198,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return tea.Batch(m.onTick(), m.tick())
 	case syncDoneMsg:
 		return m.onSyncDone(msg)
+	case redrawMsg:
+		m.hold = false
+		return nil
+	case pasteDoneMsg:
+		return m.onPasteDone()
 	case editorDoneMsg:
 		return m.onEditorDone(msg)
 	case flashMsg:
@@ -198,6 +213,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	case tea.MouseMsg:
+		if m.ed != nil {
+			if m.dialog == nil {
+				m.onEditorMouse(msg)
+			}
+			return nil
+		}
 		if msg.Action == tea.MouseActionPress && m.dialog == nil && !m.showHelp {
 			m.onMouse(msg)
 		}
@@ -218,6 +239,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 func (m *Model) onTick() tea.Cmd {
 	m.frame++
+	m.keepDraft()
 	now := time.Now()
 	if m.flash != "" && now.After(m.flashUntil) {
 		m.flash = ""
@@ -291,7 +313,10 @@ func (m *Model) syncVisible() bool {
 }
 
 // Close stops background work.
-func (m *Model) Close() { m.cancel() }
+func (m *Model) Close() {
+	m.keepDraft()
+	m.cancel()
+}
 
 // --- what is listed ---
 

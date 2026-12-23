@@ -21,13 +21,13 @@ type helpSection struct {
 var helpSections = []helpSection{
 	{"Notes", []helpEntry{
 		{"n", "new note (to-do under To-dos)"},
-		{"e", "edit in your editor"},
+		{"e", "edit"},
 		{"r", "rename"},
 		{"x / space", "tick to-do"},
 		{"c", "turn into to-do / note"},
 		{"t", "edit tags"},
 		{"m", "move to another notebook"},
-		{"d", "move to trash"},
+		{"d", "trash (in the trash: delete)"},
 		{"R", "restore from trash"},
 		{"o", "open links and attachments"},
 		{"y", "copy text"},
@@ -51,6 +51,7 @@ var helpSections = []helpSection{
 	{"General", []helpEntry{
 		{"s", "sync now"},
 		{"S", "change order"},
+		{"E", "built-in editor / your own"},
 		{"?", "toggle this help"},
 		{"q / ctrl+c", "quit"},
 	}},
@@ -58,11 +59,14 @@ var helpSections = []helpSection{
 
 func (m *Model) onKey(msg tea.KeyMsg) tea.Cmd {
 	key := msg.String()
-	if key == "ctrl+c" {
+	if key == "ctrl+c" && m.ed == nil {
 		return tea.Quit
 	}
 	if m.dialog != nil {
 		return m.onDialogKey(msg)
+	}
+	if m.ed != nil {
+		return m.onEditorKey(msg)
 	}
 	if m.typing {
 		return m.onSearchKey(msg)
@@ -97,7 +101,7 @@ func (m *Model) onKey(msg tea.KeyMsg) tea.Cmd {
 		}
 	case "enter":
 		if sel := m.notes.selected(); m.focus == paneList && sel != nil && sel.kind == kindFolder {
-			m.flashInfo("press R to restore this notebook")
+			m.flashInfo("press R to restore this notebook, d to delete it permanently")
 			return nil
 		}
 		m.setFocus(m.focus + 1)
@@ -142,6 +146,8 @@ func (m *Model) onKey(msg tea.KeyMsg) tea.Cmd {
 		return m.promptNewNote()
 	case "N":
 		return m.promptNewFolder()
+	case "E":
+		m.switchEditor()
 	default:
 		if m.focus == paneSide {
 			return m.onSideKey(key)
@@ -335,6 +341,10 @@ func (m *Model) onNoteKey(key string) tea.Cmd {
 	}
 
 	if it.Deleted() {
+		if key == "d" {
+			m.confirmDelete(it)
+			return nil
+		}
 		if key != "R" {
 			m.flashInfo("this is in the trash: press R to restore it first")
 			return nil

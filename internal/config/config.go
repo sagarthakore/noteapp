@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ type Config struct {
 	Password string `toml:"password,omitempty"`
 	// Editor opens notes for editing; empty uses $VISUAL or $EDITOR.
 	Editor string `toml:"editor"`
+	// BuiltinEditor edits notes inside the app instead of with Editor.
+	BuiltinEditor bool `toml:"builtin_editor"`
 	// SyncInterval is the number of seconds between background syncs.
 	SyncInterval int `toml:"sync_interval"`
 	// InsecureSkipVerify disables TLS verification (self-signed certs).
@@ -100,6 +103,33 @@ func (c *Config) Save(path string) error {
 		return err
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o600)
+}
+
+var (
+	builtinEditorLine = regexp.MustCompile(`(?m)^[ \t]*builtin_editor[ \t]*=[^\r\n]*`)
+	editorLine        = regexp.MustCompile(`(?m)^[ \t]*editor[ \t]*=[^\r\n]*(\r?\n|$)`)
+)
+
+// SaveBuiltinEditor changes only that setting in the file at path, keeping
+// everything else in it, comments included.
+func SaveBuiltinEditor(path string, on bool) error {
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	text, line := string(data), fmt.Sprintf("builtin_editor = %t", on)
+	if at := builtinEditorLine.FindStringIndex(text); at != nil {
+		text = text[:at[0]] + line + text[at[1]:]
+	} else if at := editorLine.FindStringIndex(text); at != nil && strings.HasSuffix(text[:at[1]], "\n") {
+		text = text[:at[1]] + line + "\n" + text[at[1]:]
+	} else {
+		text = line + "\n" + text
+	}
+	var check Config
+	if _, err := toml.Decode(text, &check); err != nil || check.BuiltinEditor != on {
+		return fmt.Errorf("couldn't change builtin_editor in %s; edit it there", path)
+	}
+	return os.WriteFile(path, []byte(text), 0o600)
 }
 
 func (c *Config) account() string { return c.Email + "@" + c.ServerURL }

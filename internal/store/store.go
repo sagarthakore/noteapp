@@ -33,7 +33,7 @@ type record struct {
 	// Remote is the updated_time of the last version seen on the server.
 	Remote int64 `json:"remote,omitempty"`
 	Dirty  bool  `json:"dirty,omitempty"`
-	// Gone marks a link deleted here but not yet on the server.
+	// Gone marks an item deleted here for good but not yet on the server.
 	Gone bool `json:"gone,omitempty"`
 }
 
@@ -467,13 +467,62 @@ func (s *Store) Restore(id, fallback string) error {
 			return
 		}
 		for cid, c := range s.entries {
-			if c.item != nil && c.item.ParentID() == id && !c.item.Encrypted() &&
+			if live(c) && c.item.ParentID() == id && !c.item.Encrypted() &&
 				(c.typ == joplin.TypeNote || c.typ == joplin.TypeFolder) {
 				visit(cid, id)
 			}
 		}
 	}
 	visit(id, parent)
+	return s.commit(changes, nil)
+}
+
+// Delete permanently deletes a note in the trash, or a notebook in the trash
+// with everything trashed in it.
+func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.editable(id)
+	if err != nil {
+		return err
+	}
+	if !e.item.Deleted() {
+		return errors.New("only what is in the trash can be deleted permanently")
+	}
+	changes := map[string]*entry{}
+	var visit func(id string) error
+	visit = func(id string) error {
+		e := s.entries[id]
+		if _, seen := changes[id]; seen {
+			return nil
+		}
+		// Even an item that was never uploaded is deleted on the server: a
+		// sync in progress may be uploading it right now.
+		n := &entry{typ: e.typ, item: e.item, base: e.base, remote: e.remote, gone: true}
+		if !e.dirty {
+			n.base = e.item
+		}
+		changes[id] = n
+		if e.typ != joplin.TypeFolder {
+			return nil
+		}
+		for cid, c := range s.entries {
+			if !live(c) || c.item.ParentID() != id || !c.item.Deleted() ||
+				(c.typ != joplin.TypeNote && c.typ != joplin.TypeFolder) {
+				continue
+			}
+			if c.item.Encrypted() {
+				return &ReadOnlyError{"this notebook contains encrypted items"}
+			}
+			if err := visit(cid); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := visit(id); err != nil {
+		return err
+	}
 	return s.commit(changes, nil)
 }
 

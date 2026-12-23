@@ -162,7 +162,7 @@ func TestViewFitsTerminal(t *testing.T) {
 		"no results": {"All notes", []string{"/", "zzzz", "enter"}}, "help": {"All notes", []string{"?"}},
 		"new note": {"All notes", []string{"n", "some long title that goes on and on and on, further than the box is wide, really"}},
 		"move":     {"All notes", []string{"m"}}, "links": {"Homelab", []string{"o"}}, "trash notebook": {"Homelab", []string{"1", "d"}},
-		"trash": {"Trash", nil}, "tags dialog": {"Homelab", []string{"t"}},
+		"trash": {"Trash", nil}, "delete": {"Trash", []string{"d"}}, "tags dialog": {"Homelab", []string{"t"}},
 	}
 	for name, sc := range screens {
 		m := sampleModel(t)
@@ -383,6 +383,39 @@ func TestChangesFromKeys(t *testing.T) {
 	}
 	if m.nextSync.After(time.Now().Add(syncDelay)) || st.Pending() == 0 {
 		t.Error("no upload scheduled")
+	}
+}
+
+func TestDeleteFromTrash(t *testing.T) {
+	m := sampleModel(t)
+	st := m.opts.Store
+	size(m, 120, 40)
+	open(m, "docker")
+	id := m.current().ID()
+	press(m, "d")
+	open(m, "Trash")
+	press(m, "3", "d") // from the note pane
+	if m.dialog == nil || !strings.Contains(view(m), "can't be undone") {
+		t.Fatal("deleting didn't ask first")
+	}
+	if press(m, "n"); len(st.Trashed()) != 1 {
+		t.Error("deleted although the answer was no")
+	}
+	press(m, "d", "y")
+	if len(st.Trashed()) != 0 || st.Item(id) != nil || m.focus != paneList || m.flashIsErr {
+		t.Errorf("not deleted: focus %d, flash %q", m.focus, m.flash)
+	}
+
+	open(m, "Homelab")
+	press(m, "1", "d", "y")
+	open(m, "Trash")
+	press(m, "d")
+	if !strings.Contains(view(m), "Delete notebook permanently?") {
+		t.Error("the dialog doesn't say it is a notebook")
+	}
+	press(m, "y")
+	if len(st.Trashed()) != 0 || len(st.Search("notebook:homelab")) != 0 || len(st.Search("meeting")) != 40 {
+		t.Error("notebook not deleted, or too much was")
 	}
 }
 
