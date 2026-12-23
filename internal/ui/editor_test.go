@@ -338,6 +338,41 @@ func TestNoteIsCentered(t *testing.T) {
 	}
 }
 
+// The top border says where a note is and when it was edited; only tags and
+// to-dos take a line from the text.
+func TestNoteBorder(t *testing.T) {
+	m := editing(t, "first line")
+	lines := strings.Split(view(m), "\n")
+	if top := lines[0]; !strings.Contains(top, "Homelab - Draft") || !strings.Contains(top, "edited just now · line 1 of 1") {
+		t.Errorf("border %q", top)
+	}
+	if !strings.Contains(lines[1], "first line") {
+		t.Errorf("the text doesn't start at the top: %q", lines[1])
+	}
+	typeKeys(m, "esc")
+	press(m, "enter")
+	if lines := strings.Split(view(m), "\n"); !strings.Contains(lines[0], "edited just now") || strings.Count(view(m), "edited") != 1 {
+		t.Errorf("reading: %q", lines[0])
+	}
+
+	n := m.current()
+	for _, c := range []struct {
+		width       int
+		title, info string
+	}{
+		{60, "Homelab - Draft", "edited just now · 50%"}, {40, "Homelab - Draft", "50%"}, {20, "Draft", "50%"},
+	} {
+		if title, info := m.noteBorder(n, c.width, "50%"); title != c.title || info != c.info {
+			t.Errorf("at %d: %q, %q", c.width, title, info)
+		}
+	}
+
+	must(t, m.opts.Store.ToggleTodo(n.ID()))
+	if lines := strings.Split(view(m), "\n"); !strings.Contains(lines[1], "to-do") {
+		t.Errorf("to-do: %q", lines[1])
+	}
+}
+
 func TestEditorMouse(t *testing.T) {
 	for _, beside := range []bool{false, true} {
 		testEditorMouse(t, beside)

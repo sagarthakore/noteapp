@@ -204,10 +204,6 @@ func TestBrowseAndRead(t *testing.T) {
 	if !strings.Contains(v, " Homelab - Joplin backup ") || strings.Count(v, "Homelab") != 3 { // and in the sidebar and list
 		t.Error("the notebook isn't in the note's title, or somewhere else too")
 	}
-	size(m, 72, 24)
-	if v := view(m); strings.Contains(v, "Homelab - ") && !strings.Contains(v, "Homelab - Joplin backup") {
-		t.Error("the notebook cuts off the note's title")
-	}
 	size(m, 40, 24)
 	press(m, "enter")
 	long, err := m.opts.Store.CreateNote(m.current().ParentID(), "A title that needs all the room", "", false)

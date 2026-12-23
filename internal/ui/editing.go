@@ -11,7 +11,6 @@ import (
 
 	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/sagarthakore/noteapp/internal/joplin"
 )
@@ -322,8 +321,9 @@ func (m *Model) viewEditor(w, h int) string {
 	for i, l := range lines {
 		lines[i] = strings.Repeat(" ", margin) + l
 	}
-	info := fmt.Sprintf("line %d of %d", e.cur.line+1, len(e.lines))
-	title := "✎ " + m.noteTitle(n, w-12-lipgloss.Width(info))
+	// The pencil and the mark for unsaved changes take 4 cells.
+	title, info := m.noteBorder(n, w-4, fmt.Sprintf("line %d of %d", e.cur.line+1, len(e.lines)))
+	title = "✎ " + title
 	if e.rev != e.savedRev {
 		title += " •"
 	}

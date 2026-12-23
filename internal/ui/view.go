@@ -288,34 +288,45 @@ func (m *Model) viewNote(w, h int) string {
 	for i, l := range lines {
 		lines[i] = indent + l
 	}
-	info := ""
+	position := ""
 	if last > 0 {
-		info = fmt.Sprintf("%d%%", m.noteTop*100/last)
+		position = fmt.Sprintf("%d%%", m.noteTop*100/last)
 	}
-	return box(w, h, m.noteTitle(n, w-8-lipgloss.Width(info)), info, strings.Join(lines, "\n"), noteAccent, focused)
+	title, info := m.noteBorder(n, w, position)
+	return box(w, h, title, info, strings.Join(lines, "\n"), noteAccent, focused)
 }
 
-// noteTitle is "Notebook - Note", or only the note's title if both don't fit.
-func (m *Model) noteTitle(n *joplin.Item, w int) string {
-	title := titleOf(n)
+// noteBorder returns what goes into the top border of a note: "Notebook -
+// Note" on the left, when it was edited and the position in it on the right.
+// Where that doesn't fit, the edit time goes first, then the notebook.
+func (m *Model) noteBorder(n *joplin.Item, w int, position string) (title, info string) {
+	title = titleOf(n)
+	full := title
 	if path := m.opts.Store.Path(n.ParentID()); len(path) > 0 {
-		notebook := cleanLine(path[len(path)-1])
-		if full := notebook + " - " + title; notebook != "" && lipgloss.Width(full) <= w {
-			return full
+		if notebook := cleanLine(path[len(path)-1]); notebook != "" {
+			full = notebook + " - " + title
 		}
 	}
-	return title
+	info = "edited " + ago(n.UserUpdated())
+	if position != "" {
+		info += " · " + position
+	}
+	fits := func(title, info string) bool {
+		return lipgloss.Width(info) <= (w-2)/2 && lipgloss.Width(title)+lipgloss.Width(info)+8 <= w
+	}
+	switch {
+	case fits(full, info):
+		return full, info
+	case fits(full, position):
+		return full, position
+	}
+	return title, position
 }
 
-// noteHead is the fixed part above the text: the note's tags and when it was
-// edited.
+// noteHead is the fixed part above the text: the state of a to-do and the
+// tags. Other notes have none.
 func (m *Model) noteHead(n *joplin.Item, w int) []string {
-	var tags []string
-	for _, t := range m.opts.Store.TagsOf(n.ID()) {
-		tags = append(tags, fg(cTeal).Render("#"+cleanLine(t)))
-	}
-	edited := sDim.Render("edited " + ago(n.UserUpdated()))
-	right := edited
+	var parts []string
 	if n.IsTodo() {
 		due := n.Time("todo_due")
 		when := time.UnixMilli(due).Format("2 Jan 15:04")
@@ -328,12 +339,17 @@ func (m *Model) noteHead(n *joplin.Item, w int) []string {
 		case due > 0:
 			b = badge("due "+when, cPeach)
 		}
-		right = b + "  " + edited
+		parts = append(parts, b)
+	}
+	for _, t := range m.opts.Store.TagsOf(n.ID()) {
+		parts = append(parts, fg(cTeal).Render("#"+cleanLine(t)))
+	}
+	if len(parts) == 0 {
+		return nil
 	}
 	return []string{
-		spreadFirstFit(strings.Join(tags, "  "), []string{right, edited}, w),
+		truncate(strings.Join(parts, "  "), w),
 		fg(cSurface1).Render(strings.Repeat("─", w)),
-		"",
 	}
 }
 
