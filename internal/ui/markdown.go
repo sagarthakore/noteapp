@@ -64,12 +64,13 @@ func markdownStyle() ansi.StyleConfig {
 // renderBody formats a note's text as lines at most width cells wide.
 func renderBody(n *joplin.Item, width int) []string {
 	width = max(10, min(width, maxTextWidth))
-	body := clean(strings.ReplaceAll(n.Body, "\r\n", "\n"))
+	body := strings.ReplaceAll(n.Body, "\r\n", "\n")
 	if n.Get("markup_language") == joplin.MarkupHTML {
 		body = htmlText(body)
 	}
+	body = expandTabs(clean(body))
 	plain := func() []string {
-		return strings.Split(xansi.Wrap(strings.ReplaceAll(body, "\t", "    "), width, ""), "\n")
+		return strings.Split(xansi.Wrap(body, width, ""), "\n")
 	}
 	if n.Get("markup_language") == joplin.MarkupHTML || len(body) > maxMarkdown {
 		return plain()
@@ -87,6 +88,9 @@ func renderBody(n *joplin.Item, width int) []string {
 		return plain()
 	}
 	lines := strings.Split(strings.Trim(out, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = cleanStyled(l)
+	}
 	for len(lines) > 1 && strings.TrimSpace(xansi.Strip(lines[0])) == "" {
 		lines = lines[1:]
 	}

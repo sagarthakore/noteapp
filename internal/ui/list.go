@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sagarthakore/noteapp/internal/joplin"
 	"github.com/sagarthakore/noteapp/internal/store"
@@ -388,6 +389,48 @@ func clean(s string) string {
 		}
 		return r
 	}, s)
+}
+
+var sgrCode = regexp.MustCompile("\x1b\\[[0-9;:]*m")
+
+// cleanStyled is clean for a line with colors: those stay. Rendering Markdown
+// brings back control characters written as entities, such as &#27;.
+func cleanStyled(s string) string {
+	var b strings.Builder
+	text := func(s string) { b.WriteString(strings.ReplaceAll(clean(s), "\t", " ")) }
+	at := 0
+	for _, m := range sgrCode.FindAllStringIndex(s, -1) {
+		text(s[at:m[0]])
+		b.WriteString(s[m[0]:m[1]])
+		at = m[1]
+	}
+	text(s[at:])
+	return b.String()
+}
+
+// expandTabs replaces tabs by spaces. The terminal would move on to its next
+// tab stop, which makes a line wider than it was measured to be; it then wraps
+// and shifts the whole screen.
+func expandTabs(s string) string {
+	if !strings.Contains(s, "\t") {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		var b strings.Builder
+		col := 0
+		for j, part := range strings.Split(l, "\t") {
+			if j > 0 {
+				n := tabWidth - col%tabWidth
+				b.WriteString(strings.Repeat(" ", n))
+				col += n
+			}
+			b.WriteString(part)
+			col += ansi.StringWidth(part)
+		}
+		lines[i] = b.String()
+	}
+	return strings.Join(lines, "\n")
 }
 
 func cleanLine(s string) string { return strings.Join(strings.Fields(clean(s)), " ") }

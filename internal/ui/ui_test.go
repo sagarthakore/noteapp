@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -183,6 +184,41 @@ func TestViewFitsTerminal(t *testing.T) {
 }
 
 func view(m *Model) string { return ansi.Strip(m.View()) }
+
+// Whatever a note contains, its lines are as wide on screen as they were
+// measured to be, and nothing in it but colors reaches the terminal.
+func TestControlCharacters(t *testing.T) {
+	withTrueColor(t)
+	const code = "example.com {\n\treverse_proxy localhost:8080\n}"
+	for name, c := range map[string]struct {
+		body, want string
+		html       bool
+	}{
+		"tab in code":      {body: "```\n" + code + "\n```", want: "      reverse_proxy localhost:8080"},
+		"tab in text":      {body: "a\tb", want: "a   b"},
+		"tab stops":        {body: "```\nabc\tx\n日本\ty\n```", want: "  日本    y"},
+		"tab after a dash": {body: "-\titem", want: "• item"},
+		"entities":         {body: "a&#9;b&Tab;c &#27;[2J d&#13;e &#x202e;f", want: "a b c [2J de f"},
+		"link":             {body: "[a&#27;[2Jb](http://x) ![i&#27;c](http://z)", want: "http://x"},
+		"html":             {body: "<p>a&#9;b &#27;[2J c</p>", want: "a b [2J c", html: true},
+		"long":             {body: strings.Repeat("word\tword\n", maxMarkdown/9), want: "word    word"},
+	} {
+		n := joplin.NewNote("", "", "x", c.body, false)
+		if c.html {
+			n.Set("markup_language", joplin.MarkupHTML)
+		}
+		lines := renderBody(n, 60)
+		for _, l := range lines {
+			if s := sgrCode.ReplaceAllString(l, ""); strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u202e' }) {
+				t.Errorf("%s: %q", name, s)
+				break
+			}
+		}
+		if !strings.Contains(ansi.Strip(strings.Join(lines, "\n")), c.want) {
+			t.Errorf("%s: %q isn't in %q", name, c.want, ansi.Strip(strings.Join(lines[:min(3, len(lines))], "\n")))
+		}
+	}
+}
 
 func TestNewNoteNotebook(t *testing.T) {
 	m := sampleModel(t)
